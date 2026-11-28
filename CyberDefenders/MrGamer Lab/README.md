@@ -27,4 +27,58 @@ Nhiệm vụ của mình là đóng vai chuyên viên SOC: phân tích ảnh h�
 
 ### Q2: What is the version ID number of the operating system on the machine?
 
+- Để xác định số phiên bản hệ điều hành trên máy của kẻ tấn công (`LenovoFinal.E01`), mình kiểm tra các tệp cấu hình hệ thống lưu thông tin bản phân phối Linux trên Autopsy.
 
+- Ban đầu khi kiểm tra `/etc/os-release`, tệp này chỉ có kích thước `21` byte do đây là một liên kết mềm (symbolic link) trỏ tới tệp cấu hình gốc nằm ở `/usr/lib/os-release`.
+
+<img width="1917" height="1015" alt="image" src="https://github.com/user-attachments/assets/556b9dce-86ce-4d60-ae60-6ecf0faa3784" />
+
+- Tiếp theo, mình điều hướng theo đường dẫn `/vol_vol5/usr/lib` trên cây thư mục bên trái và chọn tệp `os-release` (dung lượng `373` byte) trong bảng `Listing`.
+
+<img width="1917" height="1020" alt="image" src="https://github.com/user-attachments/assets/7eac9526-6cca-4b78-a5b3-2d517db7d800" />
+
+- Quan sát khung xem nội dung `Data Content` ở tab `Text`, tệp hiển thị đầy đủ thông tin hệ điều hành là `PRETTY_NAME="Ubuntu 21.10"`, `VERSION="21.10 (Impish Indri)"` và trường `VERSION_ID="21.10"`.
+
+
+### Q3: What is the hostname of the computer?
+
+- Trên hệ điều hành Ubuntu, hostname của máy tính được lưu trữ trực tiếp bên trong tệp cấu hình hệ thống `/etc/hostname`.
+
+- Tiếp theo mình điều hướng theo đường dẫn `/vol_vol5/etc` và bấm chọn tệp `hostname` (dung lượng `14` byte) trong bảng `Listing`.
+
+<img width="1917" height="1016" alt="image" src="https://github.com/user-attachments/assets/44c47db4-7cee-467b-8738-4ee2538fd2e8" />
+
+- Quan sát khung xem nội dung `Data Content` ở tab `Text` mình thấy tệp hiển thị chuỗi ký tự `rshell-lenovo`.
+
+### Q4: What is one anime that the user likes?
+
+- Để tìm hiểu sở thích cá nhân của người dùng (`rafael`), mình kiểm tra dữ liệu email lưu trữ cục bộ của ứng dụng Mozilla Thunderbird trên phân vùng `vol5` tại đường dẫn `/home/rafael/.thunderbird/vrvcx2qf.default-release/`.
+
+<img width="1917" height="1016" alt="image" src="https://github.com/user-attachments/assets/e0d8dfbc-f12b-4b1a-8db5-6323e539c8ab" />
+
+- Mình trích xuất tệp cơ sở dữ liệu chỉ mục toàn văn `global-messages-db.sqlite` từ Autopsy ra ngoài và mở bằng công cụ DB Browser for SQLite.
+
+- Tại thẻ `Execute SQL`, mình thực thi câu truy vấn tìm kiếm từ khóa `anime` trong cả tiêu đề (`c1subject`) lẫn nội dung thư (`c0body`) của bảng `messagesText_content`:
+
+  -  `SELECT docid, c3author, c1subject`
+  - `FROM messagesText_content`
+  - `WHERE c1subject LIKE '%anime%' OR c0body LIKE '%anime%';`
+
+<img width="1917" height="975" alt="image" src="https://github.com/user-attachments/assets/03c84e07-3d28-450c-8916-c37807cb2061" />
+
+- Truy vấn trả về 2 bản ghi từ Twitter: bản ghi docid 70 là thông báo về tiền điện tử, trong khi bản ghi docid 69 có tiêu đề đầy đủ hiển thị ở khung Edit Database Cell là Attack on Titan Wiki Tweeted: `New Attack on Titan illustration`.
+
+### Q5: What is the UUID for the attacker's Minecraft account?
+
+- Để xác định mã định danh duy nhất (UUID) của tài khoản Minecraft mà kẻ tấn công (`rafael`) sử dụng, mình kiểm tra thư mục dữ liệu trò chơi tại đường dẫn `/vol_vol5/home/rafael/.minecraft` trên Autopsy.
+- Đầu tiên, khi mở tệp `launcher_accounts.json` (dung lượng `2818` byte), khung `Data Content` hiển thị thông tin tài khoản Xbox đang đăng nhập với tên nhân vật (`name`) là `n30forever` và mã rút gọn (`id`) là `8b0dec19b463477e9548eef20c861492`.
+
+<img width="1917" height="1017" alt="image" src="https://github.com/user-attachments/assets/980a3c7d-2f36-4955-bcf6-7515d470fdf6" />
+
+- Tiếp theo, mình kiểm tra tệp `usercache.json` (dung lượng `109` byte) nằm cùng thư mục để lấy chuỗi UUID theo định dạng chuẩn có dấu gạch ngang:
+
+<img width="1917" height="1015" alt="image" src="https://github.com/user-attachments/assets/cf01a49e-6915-4607-85b4-4ae63052a301" />
+
+- Nội dung tệp `usercache.json` ghi nhận đầy đủ cặp giá trị `"name":"n30forever"` và `"uuid":"8b0dec19-b463-477e-9548-eef20c861492"`.
+
+### Q6: What networking/VPN tool did the user install on the machine via the terminal? (one word, as it appears in the install command)
