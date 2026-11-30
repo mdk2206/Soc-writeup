@@ -43,3 +43,106 @@ Nhiệm vụ của mình là đóng vai chuyên viên SOC: phân tích các memo
 <img width="1156" height="257" alt="image" src="https://github.com/user-attachments/assets/c04bd4e5-2cfa-4b2d-a2b8-28af62e0bd41" />
 
 - Cuối cũng mình lấy mã SHA-256 của tệp dữ liệu gốc `file.None.0x858aef78.dat` (`94a4ef65f99c594a8bfbfbc57f369ec2b6a5cf789f91be89976086aaa507cd47`) tra cứu trên VirusTotal cho thấy có tới `63/70` hãng bảo mật cảnh báo độc hại, trong đó nhiều hãng (như Alibaba và AliCloud với chữ ký `Win32/Xtrat`) nhận diện đây là mã độc điều khiển từ xa thuộc họ `XtremeRAT`.
+
+### Q4: Machine:Target1 The malware appears to be leveraging process injection. What is the PID of the process that is injected?
+
+- Ban đầu, mình chạy plugin `malfind` nhưng không phát hiện header PE (`MZ`) lộ diện trong các vùng nhớ `PAGE_EXECUTE_READWRITE` do XtremeRAT sử dụng kỹ thuật rút ruột tiến trình (Process Hollowing).
+
+<img width="997" height="781" alt="image" src="https://github.com/user-attachments/assets/fb7144dc-3412-4cc6-8e97-af3d56ec5e5b" />
+
+- Để truy vết tiến trình đang bị mã độc chiếm quyền điều khiển và giao tiếp về máy chủ C2, mình dùng plugin `netscan` kiểm tra toàn bộ các kết nối mạng đang hoạt động trên `Target1`: `vol2 -f target1/Target1-1dd8701f.vmss --profile=Win7SP1x86_23418 --kdbg=0x82765be8 netscan`.
+
+<img width="1347" height="793" alt="image" src="https://github.com/user-attachments/assets/9baa2989-93a6-427f-90c1-c091e6a774b3" />
+
+- Kết quả `netscan` phát hiện tiến trình `iexplore.exe` (PID `2996`) đang duy trì kết nối `ESTABLISHED` tới `180.76.254.120:22` — trùng khớp với địa chỉ IP máy chủ của kẻ tấn công đã phát tán `AnyConnectInstaller.exe` ở câu 2.
+
+### Q5: Machine:Target1 What is the unique value the malware is using to maintain persistence after reboot?
+
+- Để kiểm tra cơ chế duy trì quyền truy cập (persistence) sau khi khởi động lại của mã độc XtremeRAT trên Windows, mình sử dụng plugin `printkey` của Volatility 2 để truy vấn nhánh Registry tự khởi động `Microsoft\Windows\CurrentVersion\Run`:  `vol2 -f target1/Target1-1dd8701f.vmss --profile=Win7SP1x86_23418 --kdbg=0x82765be8 printkey -K "Microsoft\Windows\CurrentVersion\Run"`.
+
+<img width="1147" height="263" alt="image" src="https://github.com/user-attachments/assets/f3f141b4-e7c2-49df-9802-c9701df4b15b" />
+
+- Kết quả trích xuất từ`\SystemRoot\System32\Config\SOFTWARE` cho thấy mã độc đã thêm một giá trị mới (kiểu `REG_EXPAND_SZ`) mang tên `MrRobot` trỏ trực tiếp tới tệp thực thi độc hại `c:\users\anyconnect\AnyConnect\AnyConnectInstaller.exe`, giúp mã độc tự động kích hoạt mỗi khi hệ thống khởi động lại.
+
+### Q6: Machine:Target1 Malware often uses a unique value or name to ensure that only one copy runs on the system. What is the unique name the malware is using?
+
+- Để kiểm tra cơ chế ngăn chạy trùng lặp tiến trình của mã độc XtremeRAT bên trong tiến trình bị tiêm mã `iexplore.exe` (PID `2996`), trước tiên mình dùng plugin `handles` để liệt kê toàn bộ các handles mà tiến trình này đang mở: `vol2 -f target1/Target1-1dd8701f.vmss --profile=Win7SP1x86_23418 --kdbg=0x82765be8 handles -p 2996`.
+
+<img width="1577" height="722" alt="image" src="https://github.com/user-attachments/assets/ec8cabc9-2a70-4357-ac7e-179769511191" />
+
+- Quan sát cột `Type` trong kết quả trả về thấy xuất hiện các đối tượng loại `Mutant` chính là tên gọi của Mutex trong nhân Windows, thường được mã độc dùng để đánh dấu và tránh chạy nhiều bản sao cùng lúc. Mình thêm tham số `-t Mutant` để lọc riêng nhóm đối tượng này: `vol2 -f target1/Target1-1dd8701f.vmss --profile=Win7SP1x86_23418 --kdbg=0x82765be8 handles -p 2996 -t Mutant`.
+
+<img width="976" height="462" alt="image" src="https://github.com/user-attachments/assets/fa31d7d4-f7b8-46e0-bba3-0275fe2244e4" />
+
+- Loại bỏ các mutex mặc định của Windows/Internet Explorer (`RasPbFile`, `Zones*CounterMutex`) và các hook của `TeamViewer` (`TeamViewerHooks_*`), kết quả cho thấy mã độc đã tạo một đối tượng `Mutant` mang tên `fsociety0.dat` tại handle `0x150` (`0x85d11700`) để đảm bảo chỉ có một thực thể mã độc hoạt động trên hệ thống.
+
+### Q7: Machine:Target1 It appears that a notorious hacker compromised this box before our current attackers. Name the movie he or she is from.
+
+- Để tìm dấu vết của đối tượng từng xâm nhập máy `Target1` trước đó, mình kiểm tra danh sách các tài khoản người dùng tồn tại trên hệ thống bằng cách dùng plugin `filescan` trích xuất tên các thư mục nằm trong `\Users\`: `vol2 -f target1/Target1-1dd8701f.vmss --profile=Win7SP1x86_23418 --kdbg=0x82765be8 filescan | grep -Fi '\Users\' | awk -F'\\' '{print $5}' | sort -u`.
+
+<img width="1285" height="276" alt="image" src="https://github.com/user-attachments/assets/7936d7c2-4e94-4914-a1e2-5bd47744d5a0" />
+
+- Bên cạnh các tài khoản hợp lệ (`Administrator.front-desk-PC`, `frontdesk`, `Public`) và thư mục do mã độc hiện tại tạo ra (`anyconnect`), kết quả phát hiện một tài khoản bất thường mang tên `zerocool`.
+
+- Sau đó mình có tìm hiểu Zero Cool là bí danh hacker khét tiếng của nhân vật chính Dade Murphy trong bộ phim điện ảnh kinh điển về tin tặc phát hành năm 1995 mang tên `Hackers`.
+
+### Q8: Machine:Target1 What is the NTLM password hash for the administrator account?
+
+- Để trích xuất mã băm mật khẩu của các tài khoản người dùng cục bộ lưu trong nhánh Registry `SAM`, mình sử dụng plugin `hashdump`: `vol2 -f target1/Target1-1dd8701f.vmss --profile=Win7SP1x86_23418 --kdbg=0x82765be8 hashdump`.
+
+<img width="802" height="111" alt="image" src="https://github.com/user-attachments/assets/b67ed894-1cfa-42b2-84d4-4e7ebf0c5637" />
+
+- Kết quả trả về thông tin băm của các tài khoản theo định dạng `<Username>:<RID>:<LM_Hash>:<NTLM_Hash>:::`
+
+- Trong dòng của tài khoản `Administrator` chuỗi 32 ký tự `79402b7671c317877b8b954b3311fa82` chính là NTLM password hash cần tìm.
+
+### Q9: Machine:Target1 The attackers appear to have moved over some tools to the compromised front desk host. How many tools did the attacker move?
+
+- Từ kết quả ở Q4 cho thấy tiến trình bị tiêm mã `iexplore.exe` (PID `2996`) đang duy trì kết nối C2 với máy chủ kẻ tấn công (`180.76.254.120`) và mở cửa sổ dòng lệnh `cmd.exe` (PID `1856`), mình sử dụng plugin `consoles` để kiểm tra bộ đệm màn hình và lịch sử lệnh :` vol2 -f target1/Target1-1dd8701f.vmss --profile=Win7SP1x86_23418 --kdbg=0x82765be8 consoles`.
+
+<img width="1196" height="781" alt="image" src="https://github.com/user-attachments/assets/0fdbe560-2b67-45c3-a8d2-6307e64003cc" />
+
+- Kết quả màn hình `cmd.exe` ghi lại thao tác kẻ tấn công di chuyển vào thư mục `C:\Windows\Temp` trên máy nạn nhân `Target1` (`FRONT-DESK-PC`) và liệt kê danh sách tệp bằng lệnh `dir`. Dựa vào mốc thời gian tạo tệp, kẻ tấn công đã đẩy 3 công cụ từ máy chủ C2 (`180.76.254.120`) sang `C:\Windows\Temp` qua kênh điều khiển của XtremeRAT trong cùng một lượt (`06:44 AM` – `06:45 AM` ngày `10/09/2015`): `Rar.exe`, `nbtscan.exe`, `wce.exe`.
+
+### Q10: Machine:Target1 What is the password for the front desk local administrator account?
+
+- Mình sẽ tiếp tục phân tích đầu ra của plugin `consoles` ở câu 9. Ở cửa sổ dòng lệnh `cmd.exe` (PID `3064`), kẻ tấn công đã chạy lệnh `runas /profile /user:Administrator cmd` để mở một phiên dòng lệnh mới dưới quyền quản trị viên cục bộ `FRONT-DESK-PC\Administrator` (`cmd.exe` PID `3784`), qua đó nạp thông tin xác thực của tài khoản này vào tiến trình `lsass.exe`.
+
+<img width="1372" height="807" alt="image" src="https://github.com/user-attachments/assets/168c8b9f-52cf-4d36-9c26-d34c8314f3e6" />
+
+- Trong phiên `cmd.exe` (PID `3784`) tại thư mục `C:\Windows\Temp`, kẻ tấn công tiếp tục thực thi công cụ `wce.exe -w` để trích xuất mật khẩu dạng rõ từ vùng nhớ WDigest của `lsass.exe`. Bộ đệm màn hình console ghi lại nguyên vẹn kết quả hiển thị: `Administrator\front-desk-PC:flagadmin@1234`.
+
+<img width="686" height="93" alt="image" src="https://github.com/user-attachments/assets/f801b3d6-d7a4-4acf-96d1-11dec8de5d47" />
+
+### Q11: Machine:Target1 What is the std create data timestamp for the nbtscan.exe tool?
+
+- Để kiểm tra siêu dữ liệu MFT (Master File Table) của tệp công cụ `C:\Windows\Temp\nbtscan.exe` trong bộ nhớ, mình sử dụng plugin `mftparser`: `vol2 -f target1/Target1-1dd8701f.vmss --profile=Win7SP1x86_23418 --kdbg=0x82765be8 mftparser | grep -i -B 10 -A 8 "Windows\\\\Temp\\\\nbtscan.exe"`
+
+<img width="1300" height="420" alt="image" src="https://github.com/user-attachments/assets/619dad44-1cb9-43b2-89c7-21b938881862" />
+
+- Cột `Creation` dưới `$STANDARD_INFORMATION` cho thấy thời điểm tệp `nbtscan.exe` được tạo trên hệ thống là `2015-10-09 10:45:12 UTC+0000` (trùng khớp với dấu thời gian ở `$FILE_NAME`, chứng tỏ tệp không bị chỉnh sửa mốc thời gian).
+
+### Q12: Machine:Target1 The attackers appear to have stored the output from the nbtscan.exe tool in a text file on a disk called nbs.txt. What is the IP address of the first machine in that file?
+
+- Vì tệp `Windows\Temp\nbs.txt` có dung lượng nhỏ và nằm dưới dạng dữ liệu thường trú (resident) trong bản ghi MFT được nạp vào bộ nhớ đệm, mình sử dụng plugin `mftparser` để trích xuất bản ghi MFT và nội dung thuộc tính `$DATA` của `nbs.txt`: `vol2 -f target1/Target1-1dd8701f.vmss --profile=Win7SP1x86_23418 --kdbg=0x82765be8 mftparser | grep -i -B 5 -A 35 "nbs.txt"`
+
+<img width="1312" height="717" alt="image" src="https://github.com/user-attachments/assets/a430c4b0-4880-4cd7-a97f-3ba885c44f6b" />
+
+- Phần hex/ASCII dưới mục `$DATA` cho thấy danh sách các máy chủ và máy trạm trong domain `ALLSAFECYBERSEC` được `nbtscan.exe` ghi lại trong đó địa chỉ IP của máy đầu tiên xuất hiện trong tệp `nbs.txt` là `10.1.1.2`.
+
+### Q13: 
+
+- Để xác định kết nối mạng của mã độc đang ẩn mình trong tiến trình `iexplore.exe` (PID `2996`), mình sử dụng plugin `netscan`: `vol2 -f target1/Target1-1dd8701f.vmss --profile=Win7SP1x86_23418 --kdbg=0x82765be8 netscan | grep -iE "iexplore"`
+
+<img width="1020" height="82" alt="image" src="https://github.com/user-attachments/assets/3c47e2f1-f756-464e-9458-febb042a48e3" />
+
+- Kết quả cho thấy địa chỉ IP đầy đủ và cổng mà mã độc sử dụng để giao tiếp với máy chủ C2 là Địa chỉ IP đầy đủ và cổng mà mã độc sử dụng để giao tiếp với máy chủ C2 là `180.76.254.120:22`.
+
+
+- Để kiểm tra các tiến trình đang chạy trên máy `Target1` và phát hiện phần mềm điều khiển từ xa hợp pháp được cài đặt thêm, mình sử dụng plugin `pslist` và `pstree`: `vol2 -f target1/Target1-1dd8701f.vmss --profile=Win7SP1x86_23418 --kdbg=0x82765be8 pslist`.
+
+<img width="1250" height="781" alt="image" src="https://github.com/user-attachments/assets/b9e5a0ab-c67f-447f-a08b-94fa3292c57f" />
+
+<img width="1000" height="785" alt="image" src="https://github.com/user-attachments/assets/c4e377ac-8fd6-432e-b897-b5fd1732043e" />
+
+- Kết quả cho thấy các tiến trình thuộc bộ phần mềm `TeamViewer` khởi chạy vào lúc `12:08:46 UTC+0000` (sau giai đoạn thu thập thông tin xác thực và dò quét mạng nội bộ).
