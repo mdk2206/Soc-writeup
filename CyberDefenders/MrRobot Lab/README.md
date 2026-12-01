@@ -138,6 +138,7 @@ Nhiệm vụ của mình là đóng vai chuyên viên SOC: phân tích các memo
 
 - Kết quả cho thấy địa chỉ IP đầy đủ và cổng mà mã độc sử dụng để giao tiếp với máy chủ C2 là Địa chỉ IP đầy đủ và cổng mà mã độc sử dụng để giao tiếp với máy chủ C2 là `180.76.254.120:22`.
 
+### Q14: Machine:Target1 It appears the attacker also installed legit remote administration software. What is the name of the running process?
 
 - Để kiểm tra các tiến trình đang chạy trên máy `Target1` và phát hiện phần mềm điều khiển từ xa hợp pháp được cài đặt thêm, mình sử dụng plugin `pslist` và `pstree`: `vol2 -f target1/Target1-1dd8701f.vmss --profile=Win7SP1x86_23418 --kdbg=0x82765be8 pslist`.
 
@@ -146,3 +147,15 @@ Nhiệm vụ của mình là đóng vai chuyên viên SOC: phân tích các memo
 <img width="1000" height="785" alt="image" src="https://github.com/user-attachments/assets/c4e377ac-8fd6-432e-b897-b5fd1732043e" />
 
 - Kết quả cho thấy các tiến trình thuộc bộ phần mềm `TeamViewer` khởi chạy vào lúc `12:08:46 UTC+0000` (sau giai đoạn thu thập thông tin xác thực và dò quét mạng nội bộ).
+
+### Q15: Machine:Target1 It appears the attackers also used a built-in remote access method. What IP address did they connect to?
+
+- Mình sẽ sử dụng plugin `netscan` để điều tra những kết nối mạng: `vol2 -f target1/Target1-1dd8701f.vmss --profile=Win7SP1x86_23418 --kdbg=0x82765be8 netscan`
+
+<img width="1326" height="785" alt="image" src="https://github.com/user-attachments/assets/fe78c9cf-a570-414e-91f2-353eb4c91536" />
+
+- Kết quả cho thấy tiến trình `mstsc.exe` (PID `2844`) đang duy trì phiên kết nối TCP ở trạng thái `ESTABLISHED` tới cổng RDP `3389` của máy nội bộ `10.1.1.21`:
+
+
+### Q16: Machine:Target2 It appears the attacker moved latterly from the front desk machine to the security admins (Gideon) machine and dumped the passwords. What is Gideon's password?
+
