@@ -159,3 +159,59 @@ Nhiệm vụ của mình là đóng vai chuyên viên SOC: phân tích các memo
 
 ### Q16: Machine:Target2 It appears the attacker moved latterly from the front desk machine to the security admins (Gideon) machine and dumped the passwords. What is Gideon's password?
 
+- Sau khi di chuyển ngang sang máy `Target2` (`10.1.1.21` — `GIDEON-PC`), kẻ tấn công sử dụng `cmd.exe` (PID `416`) thực thi công cụ Windows Credentials Editor (`wce.exe`) với tham số `-w` và chuyển hướng đầu ra (`>`) vào tệp `Users\gideon\w.tmp` (mình xác nhận qua plugin `consoles` trên `target2/target2-6186fe9f.vmss`).
+
+<img width="1027" height="702" alt="image" src="https://github.com/user-attachments/assets/c55c3d47-0d13-43d0-8623-b1811c952372" />
+
+- Vì kết quả trích xuất từ tiến trình `lsass.exe` được ghi trực tiếp vào tệp `w.tmp` thay vì hiển thị trên màn hình console, mình dùng plugin `mftparser` của Volatility 2 để đọc bản ghi MFT và nội dung thuộc tính `$DATA` thường trú của tệp này: `vol2 -f target2/target2-6186fe9f.vmss --profile=Win7SP1x86_23418 --kdbg=0x82730be8 mftparser | grep -i -B 5 -A 25 "w.tmp"`
+
+<img width="1006" height="450" alt="image" src="https://github.com/user-attachments/assets/34403758-1a89-41e3-ad46-84b31adeca1d" />
+
+- Phần dữ liệu ASCII dưới mục `$DATA` của `Users\gideon\w.tmp` hiển thị thông tin xác thực do `wce.exe -w` tự động xuất ra từ bộ nhớ của `lsass.exe` cho tài khoản miền `gideon`: `gideon\ALLSAFECYBERSEC:t76fRJhS`
+
+### Q17: Machine:Target2 Once the attacker gained access to "Gideon," they pivoted to the AllSafeCyberSec domain controller to steal files. It appears they were successful. What password did they use?
+
+- Mình kiểm tra lại lịch sử dòng lệnh của tiến trình `cmd.exe` (PID `416`) bằng plugin `consoles`:
+
+<img width="1106" height="446" alt="image" src="https://github.com/user-attachments/assets/0270d3a7-266a-4b13-820c-f612bba5d2e5" />
+
+- Kết quả cho thấy kẻ tấn công ánh xạ ổ chia sẻ `\\10.1.1.2\c$` của Domain Controller (`AD01`) sang ổ `Z:\`, di chuyển vào `z:\crownjewels` và sử dụng `rar.exe` với tham số `-hp` để nén các tệp `*.txt` thành `crownjewlez.rar`:
+
+- Mật khẩu sử dụng trong lệnh nén với `rar.exe` là `123qwe!@#`.
+
+### Q18: Machine:Target2 What was the name of the RAR file created by the attackers?
+
+- Từ kết quả của plugin consoles ở Q7, mình xác định được chính xác tên file RAR mà kẻ tấn công sử dụng là `crownjewlez.rar`.
+
+### Q19: Machine:Target2 How many files did the attacker add to the RAR archive?
+
+- Từ lịch sử lệnh trong plugin `consoles` mình phát hiện được kẻ tấn công đã chạy `rar a -hp123!@#qwe crownjewlez.rar *.txt` bên trong thư mục `Z:\crownjewels` (tức `C:\crownjewels` trên Domain Controller `10.1.1.2`).
+
+- Sau đó mình trích xuất trực tiếp các chuỗi Unicode UTF-16LE từ ảnh bộ nhớ `target2/target2-6186fe9f.vmss` xung quanh từ khóa `crownjewlez.rar` để xem danh sách tệp được `Rar.exe` đóng gói:`strings -el target2/target2-6186fe9f.vmss | grep -C 10 -iF "crownjewlez.rar"`.
+
+
+<img width="576" height="392" alt="image" src="https://github.com/user-attachments/assets/2438d795-e631-4ca5-8672-c687e8016d38" />
+
+- Kết quả màn hình console cho thấy `rar.exe` đã thêm tổng cộng 3 tệp `.txt` từ thư mục `Z:\crownjewels` vào kho lưu trữ `crownjewlez.rar`:
+
+### Q20: Machine:Target2 The attacker appears to have created a scheduled task on Gideon's machine. What is the name of the file associated with the scheduled task?
+
+- Đầu tiên mình sẽ quét danh sách các tệp tác vụ định kỳ trong ảnh bộ nhớ `target2/target2-6186fe9f.vmss` bằng plugin `filescan`: `vol2 -f target2/target2-6186fe9f.vmss --profile=Win7SP1x86_23418 --kdbg=0x82730be8 filescan | grep -i "Tasks"`
+
+- Sau đó mình phát hiện hai tệp tác vụ bất thường được tạo bởi tiện ích `at.exe`:
+
+<img width="1716" height="778" alt="image" src="https://github.com/user-attachments/assets/d2625975-476f-4345-be9a-89b4f5fef741" />
+
+<img width="1657" height="772" alt="image" src="https://github.com/user-attachments/assets/b5ffe280-9eb7-4eb4-a54e-8469f482367b" />
+
+- Sau đó mình trích xuất hai tệp này bằng `dumpfiles` và đọc nội dung cấu hình XML bên trong:
+
+<img width="982" height="580" alt="image" src="https://github.com/user-attachments/assets/2919bc66-17f6-487e-a812-fad91682b770" />
+
+- Nội dung cấu hình XML của tác vụ `At1` cho thấy tác vụ chạy với quyền `SYSTEM` (`HighestAvailable`) và thực thi tệp `c:\users\gideon\1.bat`.
+
+### Q21: Machine:POS What is the malware CNC's server?
+
+
+
+
