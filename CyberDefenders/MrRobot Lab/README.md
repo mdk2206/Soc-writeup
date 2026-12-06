@@ -212,6 +212,49 @@ Nhiệm vụ của mình là đóng vai chuyên viên SOC: phân tích các memo
 
 ### Q21: Machine:POS What is the malware CNC's server?
 
+- Đầu tiên mình kiểm tra các kết nối mạng bằng plugin `netscan`: `vol2 -f pos01/POS-01-c4e8f786.vmss --profile=Win7SP1x86_23418 netscan`
+
+<img width="1371" height="782" alt="image" src="https://github.com/user-attachments/assets/b058fec9-47bd-4ed3-9a8f-9913be226c9d" />
+
+- Ở kết quả mình phát hiện tiến trình `iexplore.exe` (PID `3208`) thiết lập kết nối TCP bất thường ra ngoài địa chỉ IP công cộng `54.84.237.92` qua cổng `80`:
+
+- Sau đó mình kiểm tra cây tiến trình bằng `pstree` cho thấy `iexplore.exe` (PID `3208`) không được khởi chạy từ `explorer.exe` (PID `2200`) như thao tác trình duyệt thông thường mà có tiến trình cha đã thoát (`PPID = 3324`).
+
+<img width="935" height="197" alt="image" src="https://github.com/user-attachments/assets/e1ffaa3d-87c4-4465-b580-aa8d80fcac5d" />
 
 
+- Cuối cùng mình xác minh bằng chứng tiêm mã độc bên trong `iexplore.exe` (PID `3208`) bằng plugin `malfind`: `vol2 -f pos01/POS-01-c4e8f786.vmss --profile=Win7SP1x86_23418 malfind -p 3208`
 
+<img width="817" height="713" alt="image" src="https://github.com/user-attachments/assets/fa5fb6c1-7166-42e7-9db4-392f87103a09" />
+
+
+- Kết quả phát hiện một vùng nhớ cấp phát riêng tại địa chỉ nền `0x50000` được gán quyền bất thường `PAGE_EXECUTE_READWRITE` và chứa phần đầu tiêu chuẩn của tệp thực thi Windows (`4d 5a` — `MZ`), chứng minh kẻ tấn công đã tiêm trực tiếp mã độc vào bộ nhớ của `iexplore.exe` để giao tiếp với máy chủ điều khiển (C2) `54.84.237.92`.
+
+### Q22: Machine:POS What is the common name of the malware used to infect the POS system?
+
+- Từ kết quả phân tích ở Q21, tiến trình `iexplore.exe` (PID `3208`) bị tiêm một tệp thực thi PE tại vùng nhớ `0x50000` và kết nối tới máy chủ C2 `54.84.237.92`. Mình tiến hành trích xuất vùng nhớ bị tiêm ra tệp nhị phân bằng plugin `malfind` và tính mã băm SHA-256:
+
+<img width="812" height="73" alt="image" src="https://github.com/user-attachments/assets/f7538b7c-5b20-4430-ac28-ef60df768545" />
+
+- Kết quả nhận diện thuộc họ mã độc `Dexter — một dòng mã độc POS RAM-scraper chuyên quét bộ nhớ tiến trình để thu thập dữ liệu thẻ thanh toán và gửi về máy chủ C2 qua HTTP POST.
+
+### Q23: Machine:POS In the POS malware whitelist. What application was specific to Allsafecybersec?
+
+- Mình sử dụng mẫu nhị phân của mã độc Dexter (`process.0x83f324d8.0x50000.dmp`) đã trích xuất từ tiến trình `iexplore.exe` (PID `3208`), lọc các chuỗi văn bản liên quan đến `allsafe`: `strings -el process.0x83f324d8.0x50000.dmp | grep -C 15 -i "allsafe" && strings process.0x83f324d8.0x50000.dmp | grep -C 15 -i "allsafe"`
+
+<img width="1716" height="332" alt="image" src="https://github.com/user-attachments/assets/bb975585-ff7b-40e8-ad5f-d4a867804203" />
+
+
+- Trong danh sách các tiến trình được mã độc lập trình cứng để loại trừ khỏi quá trình quét RAM , ngoài các tiến trình mặc định của Windows (`svchost.exe`, `iexplore.exe`, `explorer.exe`, `lsass.exe`...) còn có ứng dụng nội bộ của tổ chức Allsafecybersec là `allsafe_protector.exe`.
+
+### Q24: Machine:POS What is the name of the file the malware was initially launched from?
+
+- Mình tiến hành kiểm tra các chuỗi đường dẫn lưu bên trong mẫu nhị phân mã độc Dexter (`process.0x83f324d8.0x50000.dmp`) trích xuất từ tiến trình `iexplore.exe` (PID `3208`) ghi nhận hai đường dẫn thực thi liên quan:  `C:\Users\pos\Downloads\allsafe_update.exe` và `C:\Users\pos\AppData\Roaming\kdcpr\kdcpr.exe`.
+
+- Sau đó mình quét các đối tượng tệp trong bộ nhớ trên `pos01/POS-01-c4e8f786.vmss` bằng plugin `filescan`: `vol2 -f pos01/POS-01-c4e8f786.vmss --profile=Win7SP1x86_23418 filescan | grep -iE "allsafe_update|kdcpr"`
+
+<img width="1666" height="135" alt="image" src="https://github.com/user-attachments/assets/1be0f7ad-35ae-48d2-9bd3-6fb2c9177dcd" />
+
+ - Kết quả tìm thấy tệp đệm tải về từ Internet Explorer (`allsafe_update[1].exe` trong `Temporary Internet Files\Low\Content.IE5\...`) cùng bản sao cài đặt `kdcpr.exe` trong `AppData\Roaming\kdcpr\`.
+
+- Điều này xác nhận người dùng đã tải tệp giả mạo bản cập nhật `allsafe_update.exe` qua Internet Explorer vào `C:\Users\pos\Downloads\allsafe_update.exe` và khởi chạy tệp này đầu tiên. Sau khi kích hoạt, `allsafe_update.exe` tự sao chép sang `C:\Users\pos\AppData\Roaming\kdcpr\kdcpr.exe` để duy trì quyền truy cập, tiêm mã độc Dexter vào `iexplore.exe` (PID `3208`) và tự xóa tệp gốc trong `Downloads`.
