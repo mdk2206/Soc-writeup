@@ -70,3 +70,44 @@ Copy phần mã JavaScript bị làm rối nằm giữa cặp thẻ `<script>...
 
 ### Q6: How many filtering schemes are used for the object streams?
 
+- Trong định dạng PDF, các luồng dữ liệu (`stream`) thường được nén hoặc mã hóa thông qua thuộc tính `/Filter` nhằm giảm kích thước và che giấu nội dung thực thi bên trong.
+- Mình sẽ sử dụng lệnh `strings` kết hợp `grep` để trích xuất các dòng khai báo bộ lọc từ tệp `fcexploit.pdf`: `strings fcexploit.pdf | grep -i -E "/Filter|Decode"` .
+
+<img width="677" height="167" alt="image" src="https://github.com/user-attachments/assets/2aa40592-db2f-4229-a7f3-b2fa8fb1035e" />
+
+- Kết quả trả về 4 dòng khai báo giống nhau cho các luồng đối tượng trong tệp:
+
+### Q7: What is the number of the 'object stream' that might contain malicious JS code?
+
+- Mình sử dụng `strings` kết hợp `grep` trên Kali Linux để tìm các đối tượng liên quan đến việc kích hoạt và thực thi JavaScript bên trong `fcexploit.pdf`: `strings fcexploit.pdf | grep -C 3 -i "JavaScript"` .
+
+<img width="831" height="212" alt="image" src="https://github.com/user-attachments/assets/c2f5550e-b236-4975-8b24-17dc6bd22fd2" />
+
+
+- Kết quả cho thấy đối tượng `4 0 obj` định nghĩa hành động `/Action` kiểu `/JavaScript` và trỏ tới đối tượng số `5` thông qua tham chiếu `/JS 5 0 R`:
+
+- Cuối cùng mình đối chiếu `5 0 obj` xác nhận đây là `object stream` chứa đoạn mã JavaScript độc hại đã bị làm rối.
+
+<img width="627" height="146" alt="image" src="https://github.com/user-attachments/assets/65455dd6-f12b-4aae-ae97-22a145ee2c3f" />
+
+### Q8: Analyzing the PDF file. What 'object-streams' contain the JS code responsible for executing the shellcodes? The JS code is divided into two streams. Format: two numbers separated with ','. Put the numbers in ascending order
+
+- Đầu tiên mình sẽ sử dụng `pdf-parser` chạy trên môi trường Python 2  để giải mã 4 lớp bộ lọc của đối tượng `5 0 obj`: `python2 /usr/bin/pdf-parser -f -o 5 fcexploit.pdf`
+
+<img width="1712" height="335" alt="image" src="https://github.com/user-attachments/assets/034be81b-b84f-45fb-90e8-a3b158bd4aba" />
+
+- Nội dung giải nén bên trong `5 0 obj` là đoạn JavaScript giai đoạn 1: Đoạn mã này đồng bộ và lấy danh sách chú thích trên trang đầu tiên (`app.doc.getAnnots({nPage:0})`), đọc trường metadata `/Title` (`this.info.title`), tách chuỗi theo dấu phân cách `U_155bf62c9aU_7917ab39`, chuyển từng khối hex sang ký tự ASCII bằng `String.fromCharCode("0x" + ...)` rồi thực thi mã JavaScript tầng 2 qua `app.eval(S5)`.
+
+- Trong cấu trúc trang `3 0 obj`, mảng chú thích được khai báo là `/Annots [ 6 0 R 8 0 R ]`. Mình tiến hành iểm tra chi tiết `6 0 obj` và `8 0 obj` cho thấy thuộc tính `/Subj` của chúng lần lượt tham chiếu tới hai `object stream` là `7 0 obj` và `9 0 obj`.
+
+<img width="718" height="602" alt="image" src="https://github.com/user-attachments/assets/3ef67587-5946-4ae4-a2a9-c2d687611cbb" />
+
+-  Mình giải mã trực tiếp hai luồng `7` và `9` bằng `pdf-parser` xác nhận dữ liệu bên trong chứa hai phần của đoạn mã JavaScript giai đoạn 3 (được mã hóa bằng các chuỗi đánh dấu `89af50d...` và `X_17844743X_170987743...`) chịu trách nhiệm dàn dựng bộ nhớ (heap spray) và thực thi shellcode:
+
+<img width="1711" height="757" alt="image" src="https://github.com/user-attachments/assets/c058fd72-aeca-42fc-b6ac-170a75627597" />
+
+<img width="1718" height="707" alt="image" src="https://github.com/user-attachments/assets/80fbadf8-ffb3-4599-84bc-dd48719a3499" />
+
+### Q9: The JS code responsible for executing the exploit contains shellcodes that drop malicious executable files. What is the full path of malicious executable files after being dropped by the malware on the victim machine?
+
+
